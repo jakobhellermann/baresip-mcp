@@ -65,6 +65,27 @@ The `baresip` binary must be on `PATH`, and the baresip module
 directory must be discoverable (set `BARESIP_MODPATH` if your install
 keeps modules in a non-standard location).
 
+### Audio output
+
+Every spawned baresip plays local audio — ringback and ring tones, and
+the audio it receives from the remote peer — through the platform's
+default audio device (`coreaudio,default` on macOS). Set
+`BARESIP_AUDIO_PLAYER` in the server's environment to change where that
+audio goes (takes effect for baresips spawned after the restart):
+
+| Value | Effect |
+|-------|--------|
+| *(unset)* / `default` | platform default device |
+| `none` | no local audio at all; player and alert tones are written to `/dev/null`. The greeting is still sent to the remote peer. |
+| *device name* | a CoreAudio output device name; player and alert tones are routed to it. The name must not contain whitespace (baresip cuts config values at the first whitespace, and stock macOS device names all contain spaces). A whitespace-free multi-output device (Audio MIDI Setup) mirrors to a device a volume slider owns. Calls fail at audio setup while the device is absent. |
+
+Why you might want this on macOS: per-app volume tools such as
+Background Music build their app list from `NSWorkspace`
+`runningApplications` and key volumes by bundle ID — the bundle-less
+`baresip` CLI children never show up, so their audio cannot be turned
+down per-app (not even in "More Apps"). `none` silences them; a
+dedicated device routes them somewhere controllable.
+
 ## Build & run
 
 ```sh

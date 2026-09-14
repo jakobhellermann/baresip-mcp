@@ -235,6 +235,15 @@ func spawnBaresip(p spawnParams) (*baresipInstance, error) {
 	// remote side. ausine remains the source — we don't grab the mic
 	// because multiple parallel baresips would all fight for it.
 	audioModule, audioPlayer := platformAudio(modPath)
+	audioSource := audioSourceLine(greetingPath, useGreeting)
+	// BARESIP_AUDIO_PLAYER redirects where local audio (ring tones and
+	// the received call audio) is played back. See applyAudioPlayerOverride.
+	audioModule, audioPlayer, audioAlert, err := applyAudioPlayerOverride(
+		os.Getenv("BARESIP_AUDIO_PLAYER"), modPath, audioModule, audioPlayer, audioSource)
+	if err != nil {
+		_ = os.RemoveAll(tmp)
+		return nil, err
+	}
 
 	// Proxies that couple media security to signaling security offer RTP/SAVP
 	// to devices registered over TLS. Without srtp.so baresip rejects those
@@ -242,7 +251,6 @@ func spawnBaresip(p spawnParams) (*baresipInstance, error) {
 	// before account.so, which resolves each account's mediaenc as it parses the
 	// accounts file and silently drops an encryption it does not know yet.
 	srtpModule := optionalModule(modPath, "srtp.so")
-
 	sipListen := "0.0.0.0:0"
 	if p.sipPort > 0 {
 		sipListen = fmt.Sprintf("0.0.0.0:%d", p.sipPort)
@@ -260,8 +268,9 @@ func spawnBaresip(p spawnParams) (*baresipInstance, error) {
 		srtpModule:  srtpModule,
 		audioModule: audioModule,
 		ctrlPort:    port,
-		audioSource: audioSourceLine(greetingPath, useGreeting),
+		audioSource: audioSource,
 		audioPlayer: audioPlayer,
+		audioAlert:  audioAlert,
 		ringback:    ringbackLine,
 	})
 	if err := os.WriteFile(filepath.Join(cfgDir, "config"), []byte(cfg), 0o644); err != nil {
@@ -395,6 +404,7 @@ type configParams struct {
 	ctrlPort    int
 	audioSource string
 	audioPlayer string
+	audioAlert  string
 	ringback    string
 }
 
@@ -421,9 +431,59 @@ ctrl_tcp_listen         127.0.0.1:%d
 %s
 %s
 %s
+%s
 audio_buffer            20-160
 audio_buffer_mode       fixed
-`, p.sipListen, p.modPath, p.srtpModule, p.audioModule, p.ctrlPort, p.audioSource, p.audioPlayer, p.ringback)
+`, p.sipListen, p.modPath, p.srtpModule, p.audioModule, p.ctrlPort, p.audioSource, p.audioPlayer, p.audioAlert, p.ringback)
+}
+
+// applyAudioPlayerOverride applies the BARESIP_AUDIO_PLAYER env var on top
+// of the platform audio defaults. Local tones split across both devices:
+// ringback and the hangup tone play through audio_player, the incoming
+// ring and error tones through audio_alert (which, when unset, defaults to
+// the first loaded auplay module). Both lines are overridden together or the
+// override would silence the call audio while the tones stay audible
+// elsewhere, or vice versa.
+//
+//	"" / "default"  keep the platform default (coreaudio,default on macOS:
+//	                the system default output device)
+//	"none"         silence all local playback; player and alert tones are
+//	                written to /dev/null (the greeting is still sent to the
+//	                remote peer — it is an audio_source, not a player)
+//	any other value a CoreAudio output device name that player and alert
+//	                tones are routed to, so its volume can be controlled
+//	                elsewhere — per-app volume tools cannot control bundle-
+//	                less CLI processes. The name must not contain whitespace:
+//	                baresip's config parser cuts values at the first
+//	                whitespace, and every stock macOS device name contains
+//	                spaces. A whitespace-free multi-output device (Audio
+//	                MIDI Setup) named e.g. "baresip" mirrors to a device a
+//	                volume slider owns. Calls fail at audio setup while the
+//	                device is absent, e.g. while Background Music is not
+//	                running.
+func applyAudioPlayerOverride(override, modPath, moduleLine, playerLine, sourceLine string) (module, player, alert string, err error) {
+	override = strings.TrimSpace(override)
+	if override == "" || override == "default" {
+		return moduleLine, playerLine, "", nil
+	}
+	if override == "none" {
+		// aufile.so is already on the module list whenever the greeting
+		// source uses it; add it only for the silent-source fallback.
+		m := ""
+		if !strings.Contains(sourceLine, "aufile.so") {
+			m = "module                  aufile.so"
+		}
+		return m, "audio_player aufile,/dev/null", "audio_alert aufile,/dev/null", nil
+	}
+	if strings.ContainsAny(override, " \t") {
+		return "", "", "", fmt.Errorf("BARESIP_AUDIO_PLAYER=%q: device names with whitespace are impossible (baresip cuts config values at the first whitespace); use a whitespace-free multi-output device name", override)
+	}
+	if _, err := os.Stat(filepath.Join(modPath, "coreaudio.so")); err != nil {
+		return "", "", "", fmt.Errorf("BARESIP_AUDIO_PLAYER=%q requires coreaudio.so in %s", override, modPath)
+	}
+	return "module                  coreaudio.so",
+		"audio_player coreaudio," + override,
+		"audio_alert coreaudio," + override, nil
 }
 
 // optionalModule returns a module line for name if that module is present,

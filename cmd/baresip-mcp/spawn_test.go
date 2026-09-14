@@ -104,3 +104,105 @@ func TestRenderConfigOmitsAbsentSrtpModule(t *testing.T) {
 		t.Errorf("expected account.so to survive an empty srtp line, got:\n%s", cfg)
 	}
 }
+
+func TestApplyAudioPlayerOverrideDefault(t *testing.T) {
+	for _, env := range []string{"", "   ", "default"} {
+		m, p, a, err := applyAudioPlayerOverride(env, "/mods",
+			"module                  coreaudio.so", "audio_player coreaudio,default",
+			"module                  aufile.so\naudio_source aufile,/tmp/g.wav")
+		if err != nil {
+			t.Fatalf("env %q: %v", env, err)
+		}
+		if m != "module                  coreaudio.so" || p != "audio_player coreaudio,default" || a != "" {
+			t.Fatalf("env %q: expected platform defaults + empty alert, got %q / %q / %q", env, m, p, a)
+		}
+	}
+}
+
+func TestApplyAudioPlayerOverrideNone(t *testing.T) {
+	// aufile.so already loaded via the greeting source → no extra module line.
+	m, p, a, err := applyAudioPlayerOverride("none", "/mods",
+		"module                  coreaudio.so", "audio_player coreaudio,default",
+		"module                  aufile.so\naudio_source aufile,/tmp/g.wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m != "" {
+		t.Errorf("expected no duplicate aufile module line, got %q", m)
+	}
+	if p != "audio_player aufile,/dev/null" || a != "audio_alert aufile,/dev/null" {
+		t.Fatalf("expected player+alert on /dev/null, got %q / %q", p, a)
+	}
+
+	// silent-source fallback (ausine) → the override must load aufile.so.
+	m, p, a, err = applyAudioPlayerOverride(" none ", "/mods",
+		"module                  coreaudio.so", "audio_player coreaudio,default",
+		"module                  ausine.so\naudio_source ausine,0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m != "module                  aufile.so" {
+		t.Errorf("expected aufile.so module line for ausine source, got %q", m)
+	}
+	if p != "audio_player aufile,/dev/null" || a != "audio_alert aufile,/dev/null" {
+		t.Fatalf("expected player+alert on /dev/null, got %q / %q", p, a)
+	}
+}
+
+func TestApplyAudioPlayerOverrideDeviceName(t *testing.T) {
+	modPath := t.TempDir()
+	if err := os.WriteFile(filepath.Join(modPath, "coreaudio.so"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	m, p, a, err := applyAudioPlayerOverride("baresip", modPath,
+		"module                  coreaudio.so", "audio_player coreaudio,default",
+		"module                  aufile.so\naudio_source aufile,/tmp/g.wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantM := "module                  coreaudio.so"
+	wantP := "audio_player coreaudio,baresip"
+	wantA := "audio_alert coreaudio,baresip"
+	if m != wantM || p != wantP || a != wantA {
+		t.Fatalf("got %q / %q / %q, want %q / %q / %q", m, p, a, wantM, wantP, wantA)
+	}
+
+	// Whitespace names must fail loudly: baresip cuts config values at the
+	// first whitespace, so "Background Music" would silently become
+	// "Background" and every call would fail at audio setup.
+	for _, bad := range []string{"Background Music", "MacBook Pro Speakers\t", "Background Music (UI Sounds)"} {
+		_, _, _, err = applyAudioPlayerOverride(bad, modPath, "", "", "")
+		if err == nil {
+			t.Fatalf("expected error for device name %q", bad)
+		}
+	}
+
+	// A device override is useless without coreaudio.so — must fail loudly
+	// instead of producing a config baresip can only reject at call time.
+	_, _, _, err = applyAudioPlayerOverride("baresip", t.TempDir(), "", "", "")
+	if err == nil {
+		t.Fatal("expected error for missing coreaudio.so")
+	}
+}
+
+func TestRenderConfigPlacesAudioAlert(t *testing.T) {
+	cfg := renderConfig(configParams{
+		sipListen:   "0.0.0.0:0",
+		modPath:     "/mods",
+		audioModule: "module                  coreaudio.so",
+		ctrlPort:    4444,
+		audioSource: "module                  aufile.so\naudio_source aufile,/tmp/g.wav",
+		audioPlayer: "audio_player aufile,/dev/null",
+		audioAlert:  "audio_alert aufile,/dev/null",
+	})
+
+	player := strings.Index(cfg, "audio_player")
+	alert := strings.Index(cfg, "audio_alert")
+	if player < 0 || alert < player {
+		t.Fatalf("expected audio_alert after audio_player, got:\n%s", cfg)
+	}
+	if !strings.Contains(cfg, "audio_alert aufile,/dev/null") {
+		t.Fatalf("expected audio_alert line verbatim, got:\n%s", cfg)
+	}
+}
