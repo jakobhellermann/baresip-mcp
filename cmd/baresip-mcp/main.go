@@ -37,7 +37,7 @@ import (
 
 type dialInput struct {
 	URI     string            `json:"uri" jsonschema:"SIP URI to dial, e.g. sip:alice@example.com"`
-	Account string            `json:"account" jsonschema:"AOR of the local account to call from, e.g. sip:1126226e1@proxy.dev.sipgate.de. Selects which baresip instance dials."`
+	Account string            `json:"account" jsonschema:"AOR of the local account to call from, e.g. sip:1126226e1@sipgate.de. Selects which baresip instance dials."`
 	Headers map[string]string `json:"headers,omitempty" jsonschema:"optional SIP headers to attach to this specific outgoing INVITE, e.g. {\"X-Client-Correlation-ID\": \"abc-123\"}. Headers are scoped to this call only — set on the UA before dial, copied into the call by baresip, then removed."`
 }
 
@@ -82,7 +82,7 @@ type acceptInput struct {
 }
 
 type registerInput struct {
-	AOR             string            `json:"aor" jsonschema:"AOR of the account to register, e.g. sip:1126226e1@proxy.dev.sipgate.de"`
+	AOR             string            `json:"aor" jsonschema:"AOR of the account to register, e.g. sip:1126226e1@sipgate.de."`
 	Password        string            `json:"password,omitempty" jsonschema:"SIP authentication password. Required the first time you register a given AOR; on subsequent register calls for the same AOR the stored line is reused if omitted. The password lives only in memory and in the spawned baresip child's tmpdir."`
 	Username        string            `json:"username,omitempty" jsonschema:"SIP authentication username. Optional — defaults to the user part of the AOR, which is correct for sipgate extensions/voizas. Trunks typically need it set explicitly to the trunk-extension id."`
 	ExtraParams     map[string]string `json:"extra_params,omitempty" jsonschema:"optional additional baresip account params appended after the AOR (e.g. {\"audio_codecs\": \"pcma\", \"stunserver\": \"stun:stun.sipgate.net\"}). Only applied when introducing a new AOR; ignored on re-registration of a known AOR."`
