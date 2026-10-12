@@ -23,7 +23,7 @@
         {
           default = pkgs.buildGoModule {
             pname = "baresip-mcp";
-            version = "0.1.0";
+            version = "1.0.0";
             src = pkgs.lib.cleanSource ./.;
             subPackages = [ "cmd/baresip-mcp" ];
             vendorHash = "sha256-dV4u3MzIiqu5oBRKRB552imFaOTDIg901EM8qTvIR88=";
@@ -31,7 +31,7 @@
             ldflags = [
               "-s"
               "-w"
-              "-X main.version=unstable"
+              "-X main.version=1.0.0"
             ];
           };
         }
