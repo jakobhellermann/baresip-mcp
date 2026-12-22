@@ -536,13 +536,19 @@ func detectModulePath() (string, error) {
 		"/usr/lib/aarch64-linux-gnu/baresip/modules",
 		"/usr/lib/baresip/modules",
 	}
+	// the install prefix of the baresip on PATH, e.g. a nix store path
+	if bin, err := exec.LookPath("baresip"); err == nil {
+		if real, err := filepath.EvalSymlinks(bin); err == nil {
+			candidates = append([]string{filepath.Join(filepath.Dir(real), "..", "lib", "baresip", "modules")}, candidates...)
+		}
+	}
 	if p := os.Getenv("BARESIP_MODPATH"); p != "" {
 		candidates = append([]string{p}, candidates...)
 	}
 	for _, c := range candidates {
 		if _, err := os.Stat(filepath.Join(c, "ctrl_tcp.so")); err == nil {
-			return c, nil
+			return filepath.Clean(c), nil
 		}
 	}
-	return "", fmt.Errorf("baresip ctrl_tcp.so module not found in any known path; set BARESIP_MODPATH")
+	return "", fmt.Errorf("baresip ctrl_tcp.so module not found in %v; set BARESIP_MODPATH", candidates)
 }

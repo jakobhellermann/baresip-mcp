@@ -61,9 +61,10 @@ through the `register` MCP tool (AOR + `password`, plus optional
 `username` / `extra_params`). The credentials live only in memory and
 in the spawned child's tmpdir.
 
-The `baresip` binary must be on `PATH`, and the baresip module
-directory must be discoverable (set `BARESIP_MODPATH` if your install
-keeps modules in a non-standard location).
+The `baresip` binary must be on `PATH`. Its modules are looked up in
+`lib/baresip/modules` of the install prefix of that binary (symlinks
+resolved, so a nix profile works) and in the usual system locations;
+set `BARESIP_MODPATH` if they live elsewhere.
 
 ### Audio output
 

@@ -206,3 +206,35 @@ func TestRenderConfigPlacesAudioAlert(t *testing.T) {
 		t.Fatalf("expected audio_alert line verbatim, got:\n%s", cfg)
 	}
 }
+
+func TestDetectModulePathFollowsBaresipOnPath(t *testing.T) {
+	// nix layout: the PATH entry is a symlink into the install prefix
+	prefix := t.TempDir()
+	modules := filepath.Join(prefix, "lib", "baresip", "modules")
+	if err := os.MkdirAll(modules, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modules, "ctrl_tcp.so"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(prefix, "bin", "baresip"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	profile := t.TempDir()
+	if err := os.Symlink(filepath.Join(prefix, "bin", "baresip"), filepath.Join(profile, "baresip")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", profile)
+	t.Setenv("BARESIP_MODPATH", "")
+
+	got, err := detectModulePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != modules {
+		t.Fatalf("expected %s, got %s", modules, got)
+	}
+}
